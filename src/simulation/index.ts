@@ -30,13 +30,21 @@ import { snowAmount, snowflakeAt, MAX_SNOW } from "./Snow";
 import { sparkleAt, MAX_SPARKLES } from "./Sparkles";
 import { windStrengthAt } from "./Wind";
 
-export const SUN_GLITTER_X = 0.36;
+/** Sun glitter path centre, as a fraction of frame width: measured
+ * from the reference frames (bright-patch centroid x = 0.30-0.32),
+ * matching SUN_PATH_CENTRE_FRACTION in the water materials. */
+export const SUN_GLITTER_X = 0.32;
 
-/** Swing pendulum: 4.5 s period, amplitude from `swing`, plus a small wind term. */
+/** Swing pendulum: 4.5 s period, amplitude from `swing`, plus a
+ * wind term that mixes two slow sines scaled by the current (gusting)
+ * wind strength, so the swing is nudged irregularly instead of by
+ * one fixed extra sine. */
 export function swingAngle(t: number, swingParam: number, windStrength: number): number {
   const amplitude = 0.03 + 0.06 * clamp01(swingParam);
+  const wind = clamp01(windStrength);
   return (
-    amplitude * Math.sin((TAU * t) / 4.5) + 0.015 * clamp01(windStrength) * Math.sin(t * 0.9 + 1.2)
+    amplitude * Math.sin((TAU * t) / 4.5) +
+    0.02 * wind * (0.6 * Math.sin(t * 0.7 + 1.2) + 0.4 * Math.sin(t * 1.3 + 0.5))
   );
 }
 
@@ -151,7 +159,14 @@ export function createSimulation(): Simulation {
 
 // Re-exports for scene code.
 export { seasonWeights, seasonName, seasonWeightsAt } from "./Seasons";
-export { windDisplacement, windGust, windStrengthAt } from "./Wind";
+export {
+  windDisplacement,
+  windGust,
+  windStrengthAt,
+  swayPhase,
+  canopySwayPx,
+  breezeShimmer,
+} from "./Wind";
 export { leafAt, leafLitterAmount, leafCycleParams, MAX_LEAVES } from "./Leaves";
 export { snowflakeAt, snowAmount, MAX_SNOW } from "./Snow";
 export { fishAt, FISH_PERIOD, FISH_DURATION, FISH_WATER_Y } from "./Fish";

@@ -1,9 +1,13 @@
 /**
  * WebGL2 renderer. Pipeline, in order:
  *   upload scene -> grade -> dither+palette -> dots (instanced, one draw
- *   call) -> haze blur (only when hazeRadius > 0, two separable passes)
- *   -> bloom (only when bloomIntensity > 0: extract, blur, combine)
- *   -> composite to screen.
+ *   call, blended over the background) -> haze blur (only when
+ *   hazeRadius > 0, two separable passes) -> bloom (only when
+ *   bloomIntensity > 0: extract, blur, combine) -> composite to screen.
+ * Dots use fixed radius/opacity (no luminance mapping); dithering is
+ * anchored on the dot grid cell, matching the CPU path. Haze, bloom,
+ * glow and vignette share formulas/parameters with src/rendering/Post.ts,
+ * which implements the same passes for the CPU path.
  *
  * When dithering is off and palette quantization is off, the dither/palette
  * pass is skipped and the graded texture feeds the dots pass directly,
@@ -168,6 +172,7 @@ export class WebGLRenderer {
       this.bindTextureUnit(0, gradedTex);
       this.set1i(this.programs.ditherPalette, "u_texture", 0);
       this.set2f(this.programs.ditherPalette, "u_resolution", w, h);
+      this.set1f(this.programs.ditherPalette, "u_spacing", settings.spacing);
       this.set1f(this.programs.ditherPalette, "u_ditherStrength", settings.ditherStrength);
       this.set1i(this.programs.ditherPalette, "u_ditherSize", settings.ditherSize);
       this.set1f(this.programs.ditherPalette, "u_paletteQuantize", useQuantize ? 1 : 0);
@@ -195,18 +200,22 @@ export class WebGLRenderer {
     this.set1i(this.programs.dots, "u_scene", 0);
     this.set2f(this.programs.dots, "u_resolution", outW, outH);
     this.set1f(this.programs.dots, "u_radius", settings.radius * this.dpr);
-    this.set1f(this.programs.dots, "u_minRadius", settings.minRadius * this.dpr);
     this.set1f(this.programs.dots, "u_dotOpacity", settings.dotOpacity);
-    this.set1f(this.programs.dots, "u_alphaFloor", settings.alphaFloor);
     this.set1f(this.programs.dots, "u_glow", settings.glow);
     this.set1f(this.programs.dots, "u_softEdge", settings.softEdge);
-    this.set3f(this.programs.dots, "u_background", bgVec[0], bgVec[1], bgVec[2]);
     const dotCount = this.ensureDotsGeometry(settings, outW, outH);
     if (this.dotsVao && dotCount > 0) {
+      // Dots composite over the cleared background and over each
+      // other, exactly as the CPU rasterizer blends sequentially.
+      // Without blending, later quads would overwrite earlier dots
+      // wherever their (larger) quad bounds overlap.
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.bindVertexArray(this.dotsVao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, dotCount);
       this.stats.drawCalls++;
       gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
     }
     let finalTex: WebGLTexture = this.dotsFbo.texture;
 

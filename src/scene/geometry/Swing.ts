@@ -6,6 +6,26 @@ import type { Pt } from "./Branch";
 export const SWING_PERIOD = 4.5;
 
 /**
+ * Stage 4 swing dimensions (scene-buffer fractions / pixels).
+ * The seat is ~24% of the scene width (plankHalf 0.12 * width), so
+ * it survives the 3px dot grid; the rope is painted as a dark halo
+ * with a light core, both wide enough that at least one dot centre
+ * falls inside the core on every row (see LakesideScene).
+ */
+export const SWING_ROPE_LENGTH_FRACTION = 0.43;
+export const SWING_PLANK_HALF_FRACTION = 0.12;
+/** Scene-buffer half-widths in pixels for the swing paint. */
+export const SWING_ROPE_HALO_HALF = 2.4;
+export const SWING_ROPE_CORE_HALF = 1.6;
+export const SWING_SEAT_HALF = 3.2;
+/** Rope colours: dark halo reads against bright sky, light tan core
+ * reads against dark foliage and water. */
+export const SWING_ROPE_HALO: [number, number, number] = [0.1, 0.08, 0.05];
+export const SWING_ROPE_CORE: [number, number, number] = [0.8, 0.64, 0.38];
+/** Winter rope core: paler, as in the reference winter frames. */
+export const SWING_ROPE_CORE_SNOW: [number, number, number] = [0.9, 0.88, 0.82];
+
+/**
  * Pendulum angle in radians. Amplitude 0.03 + 0.06 * swingParam with a
  * 4.5 s period, plus a small slower wind term. With windStrength 0 the
  * result is exactly periodic with period 4.5 s.

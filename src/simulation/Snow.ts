@@ -16,9 +16,16 @@ export function snowflakeAt(index: number, t: number, params: SceneParams, w: nu
   const speed = h * (0.04 + 0.05 * hash1(index, 333));
   const y = h > 0 ? mod(startY + t * speed, h) : 0;
   const phase = hash1(index, 444) * TAU;
-  const sway = Math.sin(t * 0.6 + phase) * (6 + 12 * hash1(index, 555));
+  // Per-flake sway/drift frequencies with a second sway harmonic,
+  // so flakes do not all weave at one rate or drift in lockstep.
+  const swayFreq = 0.4 + 0.5 * hash1(index, 888);
+  const driftFreq = 0.15 + 0.25 * hash1(index, 889);
+  const swayAmp = 6 + 12 * hash1(index, 555);
+  const sway =
+    Math.sin(t * swayFreq + phase) * swayAmp +
+    0.25 * swayAmp * Math.sin(t * swayFreq * 2.3 + phase * 1.7);
   const wind = windStrengthAt(t, params.wind);
-  const drift = wind * 20 * Math.sin(t * 0.23 + phase);
+  const drift = wind * 20 * Math.sin(t * driftFreq + phase);
   const x = w > 0 ? mod(startX + sway + drift, w) : 0;
   const size = 1 + 2.2 * hash1(index, 666);
   const alpha =
@@ -26,7 +33,16 @@ export function snowflakeAt(index: number, t: number, params: SceneParams, w: nu
   return { x: clamp(x, 0, Math.max(0, w - 1e-6)), y: clamp(y, 0, Math.max(0, h - 1e-6)), size, alpha };
 }
 
-/** Snow cover lags the winter weight: it settles once winter is established. */
+/**
+ * Snow cover lags the winter weight: it settles only once winter
+ * is well established. Stage 8: the lag was deepened (was
+ * 0.55-0.95) because the reference frame at t=14s (winter weight
+ * 0.90) still shows golden-brown grass with only patchy snow, and
+ * full snow ground only by t=15s (weight 1). With this curve the
+ * ground is patchy at weight 0.90 and fully settled at weight 1,
+ * so the autumn-to-winter ground transition spreads over the
+ * whole blend instead of flipping white in one half-second step.
+ */
 export function snowAmount(weights: readonly [number, number, number, number]): number {
-  return smoothstep(0.55, 0.95, weights[3]);
+  return smoothstep(0.75, 0.98, weights[3]);
 }

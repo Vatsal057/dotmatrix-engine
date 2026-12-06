@@ -28,13 +28,21 @@ export interface SceneParams {
 export interface RenderSettings {
   /** Dot centre spacing in CSS pixels. */
   spacing: number;
-  /** Dot radius at full brightness (px). */
+  /** Dot radius (px). Fixed for every dot; luminance never changes it. */
   radius: number;
-  /** Dot radius at zero brightness (px). */
+  /**
+   * @deprecated Legacy, ignored since Stage 2: radius is fixed and
+   * does not interpolate from minRadius. Kept so saved settings
+   * objects still type-check. The Tune panel sets it equal to radius.
+   */
   minRadius: number;
-  /** Global dot opacity 0..1. */
+  /** Global dot opacity 0..1, the same for every dot. */
   dotOpacity: number;
-  /** Opacity floor at zero brightness. */
+  /**
+   * @deprecated Legacy, ignored since Stage 2: opacity is dotOpacity
+   * for every dot and does not interpolate from alphaFloor. Kept so
+   * saved settings objects still type-check.
+   */
   alphaFloor: number;
   /** Dot edge softness 0..1. */
   softEdge: number;

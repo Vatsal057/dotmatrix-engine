@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SceneParams, SeasonWeights, SimulationState } from "../../src/engine/types";
-import { DEFAULT_SCENE_PARAMS } from "../../src/engine/config";
+import { DEFAULT_SCENE_PARAMS, defaultRenderSettings } from "../../src/engine/config";
 import {
   branchDistanceField,
   cubicBezier,
@@ -8,12 +8,21 @@ import {
   segDist,
 } from "../../src/scene/geometry/Branch";
 import { canopyFields, generateTree, treePolylinesPx } from "../../src/scene/geometry/Tree";
-import { swingAngle, swingPose } from "../../src/scene/geometry/Swing";
+import {
+  SWING_PLANK_HALF_FRACTION,
+  SWING_ROPE_CORE_HALF,
+  SWING_ROPE_HALO_HALF,
+  SWING_ROPE_LENGTH_FRACTION,
+  SWING_SEAT_HALF,
+  swingAngle,
+  swingPose,
+} from "../../src/scene/geometry/Swing";
 import { bankTopY, meadowFields, waterlineY } from "../../src/scene/geometry/Meadow";
 import {
   blendFoliagePalette,
   FOLIAGE_PALETTES,
   foliageShade,
+  sunlitLeafColour,
 } from "../../src/scene/materials/Foliage";
 import { BARK_PALETTES, barkShade, blendBarkPalette } from "../../src/scene/materials/Bark";
 import { blendGrassPalette, GRASS_PALETTES, grassShade } from "../../src/scene/materials/Grass";
@@ -160,9 +169,11 @@ describe("generateTree", () => {
 
   it("has a canopy centred upper area bleeding off the top", () => {
     const geom = generateTree(aspect, 7);
-    expect(geom.canopy.cy).toBeCloseTo(-0.38, 2);
+    expect(geom.canopy.cy).toBeCloseTo(-0.5, 2);
     expect(geom.canopy.rx).toBeCloseTo(0.7 * aspect, 6);
-    expect(geom.canopy.ry).toBeCloseTo(0.38, 6);
+    expect(geom.canopy.ry).toBeCloseTo(0.36, 6);
+    // Lower edge at 36% of frame height.
+    expect(geom.canopy.cy + geom.canopy.ry).toBeCloseTo(-0.14, 6);
     expect(geom.canopy.cy - geom.canopy.ry).toBeLessThan(-0.5);
   });
 
@@ -174,6 +185,80 @@ describe("generateTree", () => {
       poly.some((p) => Math.abs(p[0] - ax) < 1e-9 && Math.abs(p[1] - ay) < 1e-9),
     );
     expect(onBranch).toBe(true);
+  });
+
+  it("has a three-level branch hierarchy: primaries, secondaries, twigs", () => {
+    const geom = generateTree(aspect, 7);
+    expect(geom.branches.length).toBeGreaterThanOrEqual(20);
+    expect(geom.branchDepths).toHaveLength(geom.branches.length);
+    expect(geom.branchWidths).toHaveLength(geom.branches.length);
+    expect(geom.branchDepths.filter((d) => d === 0)).toHaveLength(3);
+    expect(geom.branchDepths.some((d) => d === 1)).toBe(true);
+    expect(geom.branchDepths.some((d) => d === 2)).toBe(true);
+    expect(Math.max(...geom.branchDepths)).toBe(2);
+    // Every branch tapers, and stays roughly in frame.
+    for (let i = 0; i < geom.branches.length; i++) {
+      const [w0, w1] = geom.branchWidths[i];
+      expect(w0).toBeGreaterThan(w1);
+      expect(w0).toBeGreaterThan(0);
+      for (const [x, y] of geom.branches[i]) {
+        expect(x).toBeGreaterThan(-0.6 * aspect);
+        expect(x).toBeLessThan(0.6 * aspect);
+        expect(y).toBeGreaterThan(-0.56);
+        expect(y).toBeLessThan(0.12);
+      }
+    }
+    // The swing limb (first primary) is the thickest branch.
+    expect(geom.branchWidths[0][0]).toBeGreaterThanOrEqual(geom.branchWidths[1][0]);
+    expect(geom.branchWidths[0][0]).toBeGreaterThanOrEqual(geom.branchWidths[2][0]);
+  });
+
+  it("places the swing attachment in open space below the crown", () => {
+    const geom = generateTree(aspect, 7);
+    const [ax, ay] = geom.attachments[0];
+    const fracX = ax / aspect + 0.5;
+    const fracY = ay + 0.5;
+    expect(fracX).toBeGreaterThan(0.42);
+    expect(fracX).toBeLessThan(0.62);
+    expect(fracY).toBeGreaterThan(0.16);
+    expect(fracY).toBeLessThan(0.24);
+    // With the Stage 4 rope length the seat lands near 62% height.
+    expect(fracY + SWING_ROPE_LENGTH_FRACTION).toBeGreaterThan(0.59);
+    expect(fracY + SWING_ROPE_LENGTH_FRACTION).toBeLessThan(0.66);
+  });
+
+  it("has 14-20 foliage clusters with hanging clusters below the crown", () => {
+    const geom = generateTree(aspect, 7);
+    expect(geom.clusters.length).toBeGreaterThanOrEqual(14);
+    expect(geom.clusters.length).toBeLessThanOrEqual(20);
+    let lowestEdge = -Infinity;
+    let hanging = 0;
+    for (const c of geom.clusters) {
+      expect(c.cx).toBeGreaterThan(-0.5 * aspect);
+      expect(c.cx).toBeLessThan(0.5 * aspect);
+      expect(c.cy).toBeGreaterThan(-0.6);
+      expect(c.cy).toBeLessThan(-0.05);
+      expect(c.rx).toBeGreaterThan(0);
+      expect(c.rx).toBeLessThanOrEqual(0.2 * aspect);
+      expect(c.ry).toBeGreaterThan(0);
+      expect(c.ry).toBeLessThanOrEqual(0.2);
+      expect(c.density).toBeGreaterThanOrEqual(0.7);
+      expect(c.density).toBeLessThanOrEqual(1);
+      expect(c.sun).toBeGreaterThanOrEqual(0);
+      expect(c.sun).toBeLessThanOrEqual(1);
+      expect(c.hangLen).toBeGreaterThanOrEqual(0);
+      expect(c.hangLen).toBeLessThanOrEqual(0.2);
+      lowestEdge = Math.max(lowestEdge, c.cy + c.ry);
+      if (c.hangLen > 0.08) hanging++;
+    }
+    // Crown lower edge stays above ~45% height; some cluster dips
+    // below the 36% lower edge, with hanging strands.
+    expect(lowestEdge).toBeLessThan(-0.05);
+    expect(lowestEdge).toBeGreaterThan(-0.14);
+    expect(hanging).toBeGreaterThanOrEqual(2);
+    // Sun exposure varies across clusters (upper-left brighter).
+    const suns = geom.clusters.map((c) => c.sun);
+    expect(Math.max(...suns) - Math.min(...suns)).toBeGreaterThan(0.2);
   });
 
   it("treePolylinesPx converts normalised points to pixels", () => {
@@ -197,7 +282,7 @@ describe("generateTree", () => {
 describe("canopyFields", () => {
   it("is dense at the canopy centre, sparse far away, and in [0,1]", () => {
     const geom = generateTree(96 / 110, 7);
-    const { crown, curtain } = canopyFields(96, 110, geom);
+    const { crown, curtain, clusterSun } = canopyFields(96, 110, geom);
     expect(crown.length).toBe(96 * 110);
     let centre = 0;
     for (let i = 0; i < crown.length; i++) {
@@ -205,14 +290,47 @@ describe("canopyFields", () => {
       expect(crown[i]).toBeLessThanOrEqual(1);
       expect(curtain[i]).toBeGreaterThanOrEqual(0);
       expect(curtain[i]).toBeLessThanOrEqual(1);
+      expect(clusterSun[i]).toBeGreaterThanOrEqual(0);
+      expect(clusterSun[i]).toBeLessThanOrEqual(1);
     }
-    // Centre of the canopy in pixels: normalised (0, -0.38).
+    // Centre of the canopy in pixels: normalised (0, geom.canopy.cy).
     const cx = Math.round(0.5 * 96);
-    const cy = Math.round((-0.38 + 0.5) * 110);
+    const cy = Math.round((geom.canopy.cy + 0.5) * 110);
     centre = crown[cy * 96 + cx];
     expect(centre).toBeGreaterThan(0.7);
     // Bottom-left corner is outside the canopy.
     expect(crown[109 * 96 + 0]).toBeLessThan(0.2);
+  });
+
+  it("covers the top band densely with genuine gaps, and hangs strands below", () => {
+    const geom = generateTree(96 / 110, 7);
+    const { crown, curtain } = canopyFields(96, 110, geom);
+    const topRows = Math.floor(110 * 0.36);
+    let dense = 0;
+    let gaps = 0;
+    let n = 0;
+    for (let y = 0; y < topRows; y++) {
+      for (let x = 0; x < 96; x++) {
+        const v = crown[y * 96 + x];
+        n++;
+        if (v > 0.3) dense++;
+        if (v < 0.05) gaps++;
+      }
+    }
+    // Dense but not a slab: most of the band is foliage, a real
+    // minority is open sky.
+    expect(dense / n).toBeGreaterThan(0.4);
+    expect(dense / n).toBeLessThan(0.95);
+    expect(gaps / n).toBeGreaterThan(0.03);
+    expect(gaps / n).toBeLessThan(0.45);
+    // Hanging strands reach the 36%-47% band on the left/centre.
+    let strandMax = 0;
+    for (let y = Math.floor(110 * 0.36); y < Math.floor(110 * 0.47); y++) {
+      for (let x = 0; x < 60; x++) {
+        strandMax = Math.max(strandMax, curtain[y * 96 + x]);
+      }
+    }
+    expect(strandMax).toBeGreaterThan(0.3);
   });
 
   it("is deterministic", () => {
@@ -221,6 +339,7 @@ describe("canopyFields", () => {
     const b = canopyFields(48, 55, geom);
     expect(a.crown).toEqual(b.crown);
     expect(a.curtain).toEqual(b.curtain);
+    expect(a.clusterSun).toEqual(b.clusterSun);
   });
 });
 
@@ -255,15 +374,31 @@ describe("swing", () => {
     expect(Math.hypot(pose.ropeA[0] - 10, pose.ropeA[1] - 20)).toBeLessThanOrEqual(8);
     expect(Math.hypot(pose.ropeB[0] - 10, pose.ropeB[1] - 20)).toBeLessThanOrEqual(8);
   });
+
+  it("Stage 4 seat is ~24% of the scene width", () => {
+    expect(SWING_PLANK_HALF_FRACTION * 2).toBeCloseTo(0.24, 6);
+    const pose = swingPose([100, 50], 100, 0, 48);
+    expect(Math.hypot(pose.seatB[0] - pose.seatA[0], pose.seatB[1] - pose.seatA[1])).toBeCloseTo(
+      96,
+      9,
+    );
+  });
+
+  it("rope core and seat are wider than the dot spacing, so the dot grid samples them every row", () => {
+    const spacing = defaultRenderSettings().spacing;
+    expect(SWING_ROPE_CORE_HALF * 2).toBeGreaterThan(spacing);
+    expect(SWING_ROPE_HALO_HALF).toBeGreaterThan(SWING_ROPE_CORE_HALF);
+    expect(SWING_SEAT_HALF * 2).toBeGreaterThan(spacing);
+  });
 });
 
 describe("meadow", () => {
-  it("waterlineY is 0.1 and bankTopY stays near 0.30 and smooth", () => {
-    expect(waterlineY()).toBe(0.1);
+  it("waterlineY is -0.02 (48% down) and bankTopY stays near 0.18 (68% down) and smooth", () => {
+    expect(waterlineY()).toBe(-0.02);
     const aspect = 96 / 110;
     for (const sx of [-0.4 * aspect, 0, 0.4 * aspect]) {
-      expect(bankTopY(sx, aspect)).toBeGreaterThan(0.25);
-      expect(bankTopY(sx, aspect)).toBeLessThan(0.35);
+      expect(bankTopY(sx, aspect)).toBeGreaterThan(0.13);
+      expect(bankTopY(sx, aspect)).toBeLessThan(0.23);
     }
     expect(Math.abs(bankTopY(0.01, aspect) - bankTopY(0, aspect))).toBeLessThan(0.01);
   });
@@ -313,8 +448,7 @@ describe("palettes", () => {
         expect(c).toBeGreaterThanOrEqual(0);
         expect(c).toBeLessThanOrEqual(1);
       }
-    }
-    for (const c of barkShade(0.5, blendBarkPalette([0, 1, 0, 0]), true)) {
+    }    for (const c of barkShade(0.5, blendBarkPalette([0, 1, 0, 0]), true)) {
       expect(c).toBeGreaterThanOrEqual(0);
       expect(c).toBeLessThanOrEqual(1);
     }
@@ -327,6 +461,24 @@ describe("palettes", () => {
     const snowy = grassShade(0.6, 0.5, 0.2, 0.9, blendGrassPalette([0, 0, 0, 1]));
     expect(snowy[0]).toBeGreaterThan(0.85);
     expect(snowy[1]).toBeGreaterThan(0.85);
+  });
+
+  it("foliage shading has strong sun/shade contrast and a brighter sunlit colour", () => {
+    const pal = blendFoliagePalette([0, 1, 0, 0]);
+    const dark = foliageShade(0, 0, pal);
+    const bright = foliageShade(1, 1, pal);
+    expect(bright[1]).toBeGreaterThan(dark[1] + 0.15);
+    expect(bright[0]).toBeGreaterThan(dark[0] + 0.08);
+    const sunlit = sunlitLeafColour(pal);
+    for (const c of sunlit) {
+      expect(c).toBeGreaterThanOrEqual(0);
+      expect(c).toBeLessThanOrEqual(1);
+    }
+    expect(sunlit[0]).toBeGreaterThan(pal.leaf[0]);
+    expect(sunlit[1]).toBeGreaterThan(pal.leaf[1]);
+    // Autumn sunlit colour stays warm, not green-boosted.
+    const autumnSunlit = sunlitLeafColour(blendFoliagePalette([0, 0, 1, 0]));
+    expect(autumnSunlit[0]).toBeGreaterThan(autumnSunlit[1]);
   });
 
   it("waterBase interpolates far to near, ripple/glitter stay in [0,1]", () => {
@@ -374,11 +526,20 @@ describe("LakesideScene painter", () => {
     const scene = new LakesideScene();
     scene.prepare(W, H);
     const summer = paintFrame(scene, W, H, 0.5, makeSim([0, 1, 0, 0], 0));
-    const winter = paintFrame(scene, W, H, 0.5, makeSim([0, 0, 0, 1], 0.9));
+    // Held winter: the simulation produces snowAmount 1 for pure
+    // winter weights, so the test uses 1, not a mid-transition 0.9.
+    const winter = paintFrame(scene, W, H, 0.5, makeSim([0, 0, 0, 1], 1));
     const summerWhite = countNearWhite(summer);
     const winterWhite = countNearWhite(winter);
     expect(winterWhite).toBeGreaterThan(2 * summerWhite);
     expect(winterWhite).toBeGreaterThan(50);
+    // Mid-transition snow (0.9) is whiter than summer but has not
+    // yet saturated to the held-winter white: the Stage 8 gentler
+    // snow ramp keeps transitions patchy.
+    const midWinter = paintFrame(scene, W, H, 0.5, makeSim([0, 0, 0, 1], 0.9));
+    const midWhite = countNearWhite(midWinter);
+    expect(midWhite).toBeGreaterThan(summerWhite);
+    expect(midWhite).toBeLessThan(winterWhite);
   });
 
   it("trunk column is dark in summer", () => {
@@ -406,12 +567,75 @@ describe("LakesideScene painter", () => {
     expect(out[o + 2]).toBeLessThan(120);
   });
 
+  it("paints a wide dark seat and continuous ropes in summer", () => {
+    const W2 = 400;
+    const H2 = 497;
+    const scene = new LakesideScene();
+    scene.prepare(W2, H2);
+    const out = paintFrame(scene, W2, H2, 0.5, makeSim([0, 1, 0, 0], 0));
+    const geom = generateTree(W2 / H2, 20261206);
+    const aspect = W2 / H2;
+    const [anx, any] = geom.attachments[0];
+    const anchor: [number, number] = [(anx / aspect + 0.5) * W2, (any + 0.5) * H2];
+    const pose = swingPose(
+      anchor,
+      SWING_ROPE_LENGTH_FRACTION * H2,
+      0,
+      SWING_PLANK_HALF_FRACTION * W2,
+    );
+    // Seat centre is dark wood, and the seat spans ~24% of the width.
+    const expected = barkShade(0.3, blendBarkPalette([0, 1, 0, 0]), false);
+    const cx = Math.round(pose.seatCentre[0]);
+    const cy = Math.round(pose.seatCentre[1]);
+    const o = (cy * W2 + cx) * 4;
+    for (let ch = 0; ch < 3; ch++) {
+      expect(Math.abs(out[o + ch] - expected[ch] * 255)).toBeLessThan(30);
+    }
+    let seatRun = 0;
+    for (let x = 0; x < W2; x++) {
+      const oo = (cy * W2 + x) * 4;
+      if (
+        Math.abs(out[oo] - expected[0] * 255) < 30 &&
+        Math.abs(out[oo + 1] - expected[1] * 255) < 30
+      ) {
+        seatRun++;
+      }
+    }
+    expect(seatRun).toBeGreaterThanOrEqual(80);
+    expect(seatRun).toBeLessThanOrEqual(115);
+    // Ropes: nearly every sampled point along each rope is a rope
+    // colour (tan core or dark halo), not background/water/sky.
+    const ropeLike = (x: number, y: number): boolean => {
+      const oo = (Math.round(y) * W2 + Math.round(x)) * 4;
+      const r = out[oo];
+      const g = out[oo + 1];
+      const b = out[oo + 2];
+      return (r < 110 && g < 110 && b < 110) || (r > 110 && r > g + 15 && g > b + 15);
+    };
+    for (const [top, bottom] of [
+      [pose.ropeA, pose.seatA],
+      [pose.ropeB, pose.seatB],
+    ] as const) {
+      let hits = 0;
+      let total = 0;
+      for (let i = 0; i <= 100; i++) {
+        const t = i / 100;
+        if (t < 0.05 || t > 0.95) continue;
+        const x = top[0] + (bottom[0] - top[0]) * t;
+        const y = top[1] + (bottom[1] - top[1]) * t;
+        total++;
+        if (ropeLike(x, y)) hits++;
+      }
+      expect(hits / total).toBeGreaterThanOrEqual(0.9);
+    }
+  });
+
   it("water band is bluer/greener than red", () => {
     const scene = new LakesideScene();
     scene.prepare(W, H);
     const out = paintFrame(scene, W, H, 0.5, makeSim([0, 1, 0, 0], 0));
-    const waterY = Math.round((0.1 + 0.5) * H);
-    const bankY = Math.round((0.3 + 0.5) * H);
+    const waterY = Math.round((waterlineY() + 0.5) * H);
+    const bankY = Math.round((bankTopY(0, W / H) + 0.5) * H);
     const y = Math.floor((waterY + bankY) / 2);
     let r = 0;
     let g = 0;
@@ -432,7 +656,7 @@ describe("LakesideScene painter", () => {
     const scene = new LakesideScene();
     scene.prepare(W, H);
     const out = paintFrame(scene, W, H, 0.5, makeSim([0, 1, 0, 0], 0));
-    const waterY = Math.round((0.1 + 0.5) * H);
+    const waterY = Math.round((waterlineY() + 0.5) * H);
     const y = waterY + 1;
     const x = Math.round(W * 0.25);
     const o = (y * W + x) * 4;

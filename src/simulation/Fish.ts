@@ -6,7 +6,8 @@ import { seasonWeightsAt } from "./Seasons";
 
 export const FISH_PERIOD = 8;
 export const FISH_DURATION = 1.3;
-export const FISH_WATER_Y = 0.72;
+/** Fraction of frame height of the water surface the fish leaps from: mid-lake (48%-68% band). */
+export const FISH_WATER_Y = 0.58;
 
 export function fishAt(t: number, params: SceneParams, w: number, h: number): FishState {
   const weights = seasonWeightsAt(t, params);

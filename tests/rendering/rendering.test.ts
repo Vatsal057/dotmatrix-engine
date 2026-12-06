@@ -341,9 +341,11 @@ describe("paintDotsToBuffer", () => {
     ...defaultRenderSettings(),
     spacing: 7,
     radius: 3.4,
-    minRadius: 3.4,
+    // Deliberately different from radius/dotOpacity: since Stage 2
+    // these legacy fields are ignored, so they must not change output.
+    minRadius: 1.0,
     dotOpacity: 1,
-    alphaFloor: 1,
+    alphaFloor: 0,
     softEdge: 0.25,
     brightness: 0,
     contrast: 1,
@@ -388,11 +390,163 @@ describe("paintDotsToBuffer", () => {
     expect(out[o + 3]).toBe(255);
   });
 
-  it("bright dots are brighter than dark dots (luminance maps to colour, not just coverage)", () => {
+  it("bright dots are brighter than dark dots (luminance maps to colour, with identical coverage)", () => {
     const bright = paintDotsToBuffer(solidScene(21, 21, 255, 255, 255), 21, 21, base);
     const dark = paintDotsToBuffer(solidScene(21, 21, 0, 0, 0), 21, 21, base);
     const o = (3 * 21 + 3) * 4;
     expect(bright[o]!).toBeGreaterThan(dark[o]!);
+  });
+
+  it("dot coverage is identical for black and white scenes: radius does not depend on luminance", () => {
+    const bright = paintDotsToBuffer(solidScene(21, 21, 255, 255, 255), 21, 21, base);
+    const dark = paintDotsToBuffer(solidScene(21, 21, 0, 0, 0), 21, 21, base);
+    const bg: [number, number, number] = [0x10, 0x14, 0x18];
+    const mask = (out: Uint8ClampedArray): boolean[] => {
+      const m: boolean[] = [];
+      for (let i = 0; i < 21 * 21; i++) {
+        const o = i * 4;
+        m.push(!(out[o] === bg[0] && out[o + 1] === bg[1] && out[o + 2] === bg[2]));
+      }
+      return m;
+    };
+    expect(mask(bright)).toEqual(mask(dark));
+  });
+
+  it("legacy minRadius/alphaFloor do not change output", () => {
+    const scene = solidScene(21, 21, 120, 60, 200);
+    const a = paintDotsToBuffer(scene, 21, 21, base);
+    const b = paintDotsToBuffer(scene, 21, 21, { ...base, minRadius: 0.2, alphaFloor: 0.9 });
+    const c = paintDotsToBuffer(scene, 21, 21, { ...base, minRadius: 3.4, alphaFloor: 1 });
+    expect(Array.from(b)).toEqual(Array.from(a));
+    expect(Array.from(c)).toEqual(Array.from(a));
+  });
+
+  it("dark dot centres are fully opaque: a black scene paints black centres, not a background mix", () => {
+    const out = paintDotsToBuffer(solidScene(21, 21, 0, 0, 0), 21, 21, base);
+    // Dot centre (3.5, 3.5): pixel (3, 3) is 0.707px away, coverage 1.
+    const o = (3 * 21 + 3) * 4;
+    expect([out[o], out[o + 1], out[o + 2], out[o + 3]]).toEqual([0, 0, 0, 255]);
+    const white = paintDotsToBuffer(solidScene(21, 21, 255, 255, 255), 21, 21, base);
+    expect([white[o], white[o + 1], white[o + 2], white[o + 3]]).toEqual([255, 255, 255, 255]);
+  });
+
+  it("at default geometry the gaps between dots stay background: coverage at the midpoint is 0", () => {
+    expect(dotCoverage(1.5, 1.05, 0.25)).toBe(0);
+    expect(dotCoverage(0, 1.05, 0.25)).toBe(1);
+    const settings: RenderSettings = {
+      ...defaultRenderSettings(),
+      spacing: 3.0,
+      radius: 1.05,
+      minRadius: 1.05,
+      dotOpacity: 1,
+      alphaFloor: 1,
+      softEdge: 0.25,
+      brightness: 0,
+      contrast: 1,
+      saturation: 1,
+      ditherStrength: 0,
+      paletteQuantize: false,
+      paletteMode: false,
+    };
+    const out = paintDotsToBuffer(solidScene(30, 30, 255, 255, 255), 30, 30, settings);
+    // Centres at (1.5, 1.5) and (4.5, 1.5): pixel (3, 1) is the midpoint.
+    const o = (1 * 30 + 3) * 4;
+    expect([out[o], out[o + 1], out[o + 2]]).toEqual([0x10, 0x14, 0x18]);
+  });
+
+  it("dot grid alignment is stable across scenes: different colours, same coverage mask", () => {
+    const settings: RenderSettings = { ...base, spacing: 3, radius: 1.05, minRadius: 1.05, alphaFloor: 1 };
+    const a = paintDotsToBuffer(solidScene(30, 30, 200, 30, 30), 30, 30, settings);
+    const b = paintDotsToBuffer(solidScene(30, 30, 30, 200, 30), 30, 30, settings);
+    const bg: [number, number, number] = [0x10, 0x14, 0x18];
+    for (let i = 0; i < 30 * 30; i++) {
+      const o = i * 4;
+      const isBgA = a[o] === bg[0] && a[o + 1] === bg[1] && a[o + 2] === bg[2];
+      const isBgB = b[o] === bg[0] && b[o + 1] === bg[1] && b[o + 2] === bg[2];
+      expect(isBgB).toBe(isBgA);
+    }
+  });
+
+  it("Bayer dithering runs before quantization: dot colours match dither-then-quantize, and dithering flips some dots", () => {
+    const palette = ["#000000", "#ffffff"];
+    const settings: RenderSettings = {
+      ...base,
+      spacing: 7,
+      radius: 3.4,
+      paletteQuantize: true,
+      paletteMode: true,
+      palette,
+      ditherStrength: 1,
+      ditherSize: 8,
+    };
+    const scene = solidScene(56, 56, 128, 128, 128);
+    const out = paintDotsToBuffer(scene, 56, 56, settings);
+    const grid = generateDotGrid(settings, 56, 56);
+    let flipped = 0;
+    for (let d = 0; d < grid.count; d++) {
+      const col = d % grid.cols;
+      const row = Math.floor(d / grid.cols);
+      const cx = Math.floor(grid.positions[d * 2]!);
+      const cy = Math.floor(grid.positions[d * 2 + 1]!);
+      const o = (cy * 56 + cx) * 4;
+      const expected = quantizeRgb(applyDither(128 / 255, 128 / 255, 128 / 255, col, row, 8, 1), [
+        [0, 0, 0],
+        [1, 1, 1],
+      ]);
+      expect([out[o], out[o + 1], out[o + 2]]).toEqual([
+        Math.round(expected[0] * 255),
+        Math.round(expected[1] * 255),
+        Math.round(expected[2] * 255),
+      ]);
+      if (expected[0] === 1) flipped++;
+    }
+    expect(flipped).toBeGreaterThan(0);
+    expect(flipped).toBeLessThan(grid.count);
+  });
+
+  it("dither order matters: quantize-then-dither differs from dither-then-quantize for some cell", () => {
+    const palette: Palette = [
+      [0, 0, 0],
+      [1, 1, 1],
+    ];
+    // Grey 0.6, cell (0,0) size 2: offset -0.375. Dither first -> 0.225 -> black.
+    // Quantize first -> white, then dither -> 0.625 -> still white.
+    const ditherFirst = quantizeRgb(applyDither(0.6, 0.6, 0.6, 0, 0, 2, 1), palette);
+    const quantizeFirst = applyDither(...quantizeRgb([0.6, 0.6, 0.6], palette), 0, 0, 2, 1);
+    expect(ditherFirst).toEqual([0, 0, 0]);
+    expect(quantizeFirst[0]).toBeCloseTo(0.625, 12);
+    expect(ditherFirst).not.toEqual(quantizeFirst);
+  });
+
+  it("dither pattern repeats with the Bayer period in dot cells", () => {
+    const settings: RenderSettings = {
+      ...base,
+      spacing: 7,
+      radius: 3.4,
+      paletteQuantize: true,
+      paletteMode: true,
+      palette: ["#000000", "#ffffff"],
+      ditherStrength: 1,
+      ditherSize: 8,
+    };
+    const out = paintDotsToBuffer(solidScene(70, 14, 128, 128, 128), 70, 14, settings);
+    const grid = generateDotGrid(settings, 70, 14);
+    // 10 columns; column 0 and column 8 share the Bayer column, same row.
+    const at = (d: number): [number, number, number] => {
+      const cx = Math.floor(grid.positions[d * 2]!);
+      const cy = Math.floor(grid.positions[d * 2 + 1]!);
+      const o = (cy * 70 + cx) * 4;
+      return [out[o]!, out[o + 1]!, out[o + 2]!];
+    };
+    expect(at(0)).toEqual(at(8));
+    expect(at(1)).toEqual(at(9));
+  });
+
+  it("dithering changes output even when quantization is off", () => {
+    const scene = solidScene(21, 21, 128, 128, 128);
+    const plain = paintDotsToBuffer(scene, 21, 21, { ...base, ditherStrength: 0 });
+    const dithered = paintDotsToBuffer(scene, 21, 21, { ...base, ditherStrength: 0.5, ditherSize: 8 });
+    expect(Array.from(dithered)).not.toEqual(Array.from(plain));
   });
 
   it("renderDotsToImageData delegates to the same rasterizer", () => {
@@ -427,13 +581,31 @@ describe("shader strings", () => {
     expect(DOTS_VERT).toContain("a_pos");
   });
 
-  it("dither/palette shader applies Bayer dither and quantization", () => {
+  it("dither/palette shader applies Bayer dither and quantization, anchored on the dot cell", () => {
     expect(DITHER_PALETTE_FRAG).toContain("bayerThreshold");
     expect(DITHER_PALETTE_FRAG).toContain("quantizeNearest");
     expect(DITHER_PALETTE_FRAG).toContain("u_ditherStrength");
     expect(DITHER_PALETTE_FRAG).toContain("u_ditherSize");
     expect(DITHER_PALETTE_FRAG).toContain("u_resolution");
+    expect(DITHER_PALETTE_FRAG).toContain("u_spacing");
     expect(DITHER_PALETTE_FRAG).toContain("u_paletteQuantize");
+  });
+
+  it("dots vertex shader uses fixed radius and opacity, with no luminance mapping", () => {
+    expect(DOTS_VERT).toContain("u_radius");
+    expect(DOTS_VERT).toContain("u_dotOpacity");
+    expect(DOTS_VERT).not.toContain("u_minRadius");
+    expect(DOTS_VERT).not.toContain("u_alphaFloor");
+    expect(DOTS_VERT).not.toContain("luma");
+    expect(DOTS_VERT).not.toContain("mix(u_minRadius");
+  });
+
+  it("dots fragment shader outputs colour + alpha for blending and keeps the shared glow constants", () => {
+    expect(DOTS_FRAG).toContain("vec4(rgb, a)");
+    expect(DOTS_FRAG).not.toContain("u_background");
+    expect(DOTS_FRAG).toContain("1.6");
+    expect(DOTS_FRAG).toContain("0.6");
+    expect(DOTS_FRAG).toContain("0.5");
   });
 
   it("grade shader exposes brightness, contrast and saturation uniforms", () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SCENE_PARAMS } from "../../src/engine/config";
 import type { SceneParams } from "../../src/engine/types";
 import { butterflyAt } from "../../src/simulation/Butterfly";
-import { fishAt } from "../../src/simulation/Fish";
+import { FISH_WATER_Y, fishAt } from "../../src/simulation/Fish";
 import {
   createSimulation,
   leafAt,
@@ -184,8 +184,9 @@ describe("leaves and snow", () => {
   it("snow amount lags winter weight", () => {
     expect(snowAmount(seasonWeights(0.1))).toBe(0);
     expect(snowAmount([0, 0, 0.5, 0.5])).toBe(0);
-    expect(snowAmount([0, 0, 0, 0.75])).toBeGreaterThan(0);
-    expect(snowAmount([0, 0, 0, 0.75])).toBeLessThan(1);
+    expect(snowAmount([0, 0, 0, 0.75])).toBe(0);
+    expect(snowAmount([0, 0, 0, 0.9])).toBeGreaterThan(0);
+    expect(snowAmount([0, 0, 0, 0.9])).toBeLessThan(1);
     expect(snowAmount(seasonWeights(0.9))).toBe(1);
   });
 });
@@ -195,7 +196,7 @@ describe("fish and butterfly", () => {
     const fish = fishAt(0.65, params(), W, H);
     expect(fish.visible).toBe(true);
     expect(fish.splash).toBe(0);
-    expect(fish.y).toBeLessThan(0.72 * H);
+    expect(fish.y).toBeLessThan(FISH_WATER_Y * H);
     const late = fishAt(1.17, params(), W, H);
     expect(late.visible).toBe(true);
     expect(late.splash).toBeGreaterThan(0);
@@ -365,6 +366,18 @@ describe("swing", () => {
     };
     expect(sweep(0)).toBeLessThan(sweep(1));
     expect(sweep(1)).toBeLessThanOrEqual(0.03 + 0.06 + 0.015 + 1e-9);
+  });
+
+  it("swing angle varies with wind and is deterministic", () => {
+    let differs = false;
+    for (let step = 0; step <= 100; step++) {
+      const t = step * 0.07;
+      expect(swingAngle(t, 0.5, 1)).toBe(swingAngle(t, 0.5, 1));
+      if (Math.abs(swingAngle(t, 0.5, 0) - swingAngle(t, 0.5, 1)) > 1e-6) {
+        differs = true;
+      }
+    }
+    expect(differs).toBe(true);
   });
 });
 

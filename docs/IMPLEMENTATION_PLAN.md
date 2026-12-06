@@ -56,8 +56,10 @@ Joining layer — `src/engine/`:
 - `types.ts`: `SceneParams`, `RenderSettings`, `SimulationState`,
   `Scene`, `EngineStats`. DOM/WebGL-free so Node tests can use it.
 - `config.ts`: `LOOP_DURATION = 21.13`, `DEFAULT_SCENE_PARAMS`,
-  `DEFAULT_SCENE_WIDTH = 288`, `DEFAULT_SCENE_HEIGHT = 332`,
-  `defaultRenderSettings()`.
+  `DEFAULT_SCENE_WIDTH = 400`, `DEFAULT_SCENE_HEIGHT = 497`,
+  `defaultRenderSettings()` (Stage 1 recalibration, see
+  `docs/stage1-composition.md`; Phase 8 figures below are the
+  original verification record at 288x332).
 - `clock.ts`: `Clock` with `elapsed`, `speed`, `playing`, `play()`,
   `pause()`, `seek(t)`, `setSpeed(s)`, `tick(now)` (wall-clock,
   dt clamped to 0.25s), `advance(dt)` (deterministic).
@@ -142,7 +144,7 @@ immediately. The fps cap skips draws, never clock time.
 
 ### Performance
 
-- Scene buffer stays small (288x332) and is upscaled by the renderer.
+- Scene buffer stays small (400x497 after Stage 1) and is upscaled by the renderer.
 - Scene static fields are cached per size; simulation state is
   preallocated; the WebGL dot geometry is cached per output size and
   spacing; no texture is reallocated per frame while the scene size

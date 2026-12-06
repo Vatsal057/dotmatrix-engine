@@ -1,8 +1,11 @@
 /**
  * Dots pass: instanced quads. The vertex shader samples the graded and
- * dithered texture at each dot centre and derives radius and alpha from
- * luminance; the fragment shader draws the circular dot with a soft edge
- * and a glow halo, pre-blended over the background colour.
+ * dithered texture at each dot centre. Radius and alpha are fixed by
+ * settings for every dot (no luminance mapping, since Stage 2); the
+ * fragment shader draws the circular dot with a soft edge and a glow
+ * halo, outputting premultiplied-style colour + alpha for blending
+ * over the cleared background (WebGLRenderer enables blending for
+ * this pass, matching the CPU rasterizer's sequential compositing).
  *
  * a_pos is the dot centre in output pixels (y down). The scene texture is
  * uploaded flipped vertically, so the centre uv is (x / W, 1 - y / H).
@@ -15,9 +18,7 @@ layout(location = 1) in vec2 a_pos;
 uniform sampler2D u_scene;
 uniform vec2 u_resolution;
 uniform float u_radius;
-uniform float u_minRadius;
 uniform float u_dotOpacity;
-uniform float u_alphaFloor;
 uniform float u_glow;
 out vec2 v_local;
 out float v_radius;
@@ -26,9 +27,8 @@ out vec3 v_color;
 void main() {
   vec2 centreUv = vec2(a_pos.x / u_resolution.x, 1.0 - a_pos.y / u_resolution.y);
   vec3 sampled = texture(u_scene, centreUv).rgb;
-  float luma = clamp(dot(sampled, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-  float radius = mix(u_minRadius, u_radius, luma);
-  float alpha = mix(u_alphaFloor, 1.0, luma) * u_dotOpacity;
+  float radius = u_radius;
+  float alpha = u_dotOpacity;
   float halfSize = radius * (1.0 + u_glow * 0.8) + 2.0;
   vec2 p = a_pos + a_corner * halfSize;
   v_local = a_corner * halfSize;
@@ -48,7 +48,6 @@ in float v_alpha;
 in vec3 v_color;
 uniform float u_softEdge;
 uniform float u_glow;
-uniform vec3 u_background;
 out vec4 outColor;
 void main() {
   float dist = length(v_local);
@@ -61,7 +60,6 @@ void main() {
   float halo = exp(-(dist * dist) / (2.0 * sigma * sigma)) * u_glow;
   float a = clamp(max(core, halo * 0.6) * v_alpha, 0.0, 1.0);
   vec3 rgb = v_color * (1.0 + halo * 0.5);
-  vec3 col = mix(u_background, rgb, a);
-  outColor = vec4(col, 1.0);
+  outColor = vec4(rgb, a);
 }
 `;

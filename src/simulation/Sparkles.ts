@@ -17,7 +17,8 @@ export function sparkleAt(
   const nearPath = hash1(index, 901) < 0.75;
   const spread = nearPath ? 0.2 : 0.55;
   const xNorm = clamp(sunPathX + (offsetHash - 0.5) * 2 * spread, 0.02, 0.98);
-  const yNorm = 0.6 + 0.35 * hash1(index, 902);
+  // Sparkles stay on the water: the lake band is 48%-68% of frame height.
+  const yNorm = 0.48 + 0.2 * hash1(index, 902);
 
   // Periodic fade-in/out lifetime, deterministic per index.
   const period = 1.2 + 1.8 * hash1(index, 903);
@@ -29,7 +30,9 @@ export function sparkleAt(
   // Brighter near the sun glitter path; sparse and dim further away.
   const dx = xNorm - sunPathX;
   const proximity = Math.exp(-(dx * dx) / (2 * 0.09 * 0.09));
-  const twinkle = 0.75 + 0.25 * Math.sin(t * 7 + phase * 6.283185307179586);
+  // Per-sparkle twinkle rate, so glitter does not pulse in unison.
+  const twinkleFreq = 5 + 4 * hash1(index, 906);
+  const twinkle = 0.75 + 0.25 * Math.sin(t * twinkleFreq + phase * 6.283185307179586);
   const intensity = clamp01(lifetime * (0.3 + 0.7 * proximity) * twinkle);
 
   return {

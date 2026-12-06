@@ -4,10 +4,18 @@
  * where they are bytes in [0, 255].
  */
 
-import { clamp, clamp01, lerp, smoothstep } from "../utils/math";
+import { clamp, clamp01, smoothstep } from "../utils/math";
 import type { RenderSettings, Rgb } from "../engine/types";
 import { applyDither } from "./Dithering";
 import { paletteFromCss, quantizeRgb } from "./Palette";
+import {
+  applyPostProcessing,
+  dotStampRadius,
+  floatRgbToRgbaBytes,
+  GLOW_BRIGHTEN,
+  GLOW_HALO_ALPHA,
+  glowHalo,
+} from "./Post";
 
 /**
  * Coverage of a point at distance `dist` from a dot centre.
@@ -91,12 +99,16 @@ export function gradeRgb(r: number, g: number, b: number, settings: RenderSettin
  * For each grid dot, the scene colour is sampled at the dot centre (nearest
  * pixel), graded, Bayer-dithered (anchored on the dot's grid cell) when
  * ditherStrength > 0, and nearest-colour quantized when paletteQuantize and
- * paletteMode are both on. Luminance maps linearly onto radius
- * (minRadius..radius) and opacity (alphaFloor..1, times dotOpacity). Each
- * dot is stamped as a filled circle with a soft edge; dark gaps between
- * dots keep the background colour. Deterministic: the same inputs always
- * produce identical bytes. No allocation happens inside the per-dot or
- * per-pixel loops beyond the output buffer itself.
+ * paletteMode are both on. Radius and opacity are fixed by settings
+ * for every dot: luminance changes only the dot's colour, never its
+ * size or coverage. Each dot is stamped as a filled circle with a
+ * soft edge (plus the shared glow halo when glow > 0, same formula
+ * as DOTS_FRAG); dark gaps between dots keep the background colour.
+ * After stamping, the shared post chain (Post.ts: haze -> bloom ->
+ * vignette, same order and parameters as WebGLRenderer) runs over
+ * the float buffer before conversion to bytes. Deterministic: the
+ * same inputs always produce identical bytes. No allocation happens
+ * inside the per-dot or per-pixel loops beyond the buffers themselves.
  */
 export function paintDotsToBuffer(
   scene: Uint8ClampedArray,
@@ -104,23 +116,21 @@ export function paintDotsToBuffer(
   h: number,
   settings: RenderSettings,
 ): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(w * h * 4);
-  if (w <= 0 || h <= 0) return out;
+  if (w <= 0 || h <= 0) return new Uint8ClampedArray(0);
 
   const bg = paletteFromCss([settings.background])[0] ?? ([0, 0, 0] as Rgb);
-  const bgR = Math.round(clamp01(bg[0]) * 255);
-  const bgG = Math.round(clamp01(bg[1]) * 255);
-  const bgB = Math.round(clamp01(bg[2]) * 255);
+  // Float RGB buffer (3 channels), seeded with the background colour.
+  // Stamping and post-processing happen in float space; bytes are
+  // produced once, at the end, by floatRgbToRgbaBytes.
+  const floatBuf = new Float32Array(w * h * 3);
   for (let i = 0; i < w * h; i++) {
-    const o = i * 4;
-    out[o] = bgR;
-    out[o + 1] = bgG;
-    out[o + 2] = bgB;
-    out[o + 3] = 255;
+    const o = i * 3;
+    floatBuf[o] = bg[0];
+    floatBuf[o + 1] = bg[1];
+    floatBuf[o + 2] = bg[2];
   }
 
   const grid = generateDotGrid(settings, w, h);
-  if (grid.count === 0) return out;
 
   const palette = settings.paletteQuantize && settings.paletteMode ? paletteFromCss(settings.palette) : [];
   const useQuantize = settings.paletteQuantize && settings.paletteMode;
@@ -128,10 +138,12 @@ export function paintDotsToBuffer(
   const ditherSize = settings.ditherSize;
   const ditherStrength = settings.ditherStrength;
   const softEdge = settings.softEdge;
-  const radiusMax = settings.radius;
-  const radiusMin = settings.minRadius;
+  // Fixed geometry: radius and opacity do not vary with luminance.
+  // minRadius / alphaFloor are legacy settings and are ignored.
+  const radius = settings.radius;
   const dotOpacity = settings.dotOpacity;
-  const alphaFloor = settings.alphaFloor;
+  const glow = settings.glow;
+  const stampRadius = dotStampRadius(radius, glow);
   const sceneLen = scene.length;
 
   for (let d = 0; d < grid.count; d++) {
@@ -167,18 +179,12 @@ export function paintDotsToBuffer(
       b = q[2];
     }
 
-    const luma = clamp01(0.2126 * r + 0.7152 * g + 0.0722 * b);
-    const radius = lerp(radiusMin, radiusMax, luma);
-    const opacity = lerp(alphaFloor, 1, luma) * dotOpacity;
-    if (radius <= 0 || opacity <= 0) continue;
+    if (radius <= 0 || dotOpacity <= 0) continue;
 
-    const sr = r * 255;
-    const sg = g * 255;
-    const sb = b * 255;
-    const x0 = Math.max(0, Math.floor(cx - radius - 1));
-    const x1 = Math.min(w - 1, Math.ceil(cx + radius + 1));
-    const y0 = Math.max(0, Math.floor(cy - radius - 1));
-    const y1 = Math.min(h - 1, Math.ceil(cy + radius + 1));
+    const x0 = Math.max(0, Math.floor(cx - stampRadius));
+    const x1 = Math.min(w - 1, Math.ceil(cx + stampRadius));
+    const y0 = Math.max(0, Math.floor(cy - stampRadius));
+    const y1 = Math.min(h - 1, Math.ceil(cy + stampRadius));
     for (let y = y0; y <= y1; y++) {
       const dy = y - cy;
       const rowBase = y * w;
@@ -186,19 +192,21 @@ export function paintDotsToBuffer(
         const dx = x - cx;
         const dist = Math.sqrt(dx * dx + dy * dy);
         const coverage = dotCoverage(dist, radius, softEdge);
-        if (coverage <= 0) continue;
-        const a = coverage * opacity;
+        const halo = glowHalo(dist, radius, glow);
+        const a = clamp01(Math.max(coverage, halo * GLOW_HALO_ALPHA) * dotOpacity);
         if (a <= 0) continue;
-        const o = (rowBase + x) * 4;
+        const brighten = 1 + halo * GLOW_BRIGHTEN;
+        const o = (rowBase + x) * 3;
         const inv = 1 - a;
-        out[o] = sr * a + out[o]! * inv;
-        out[o + 1] = sg * a + out[o + 1]! * inv;
-        out[o + 2] = sb * a + out[o + 2]! * inv;
+        floatBuf[o] = r * brighten * a + floatBuf[o]! * inv;
+        floatBuf[o + 1] = g * brighten * a + floatBuf[o + 1]! * inv;
+        floatBuf[o + 2] = b * brighten * a + floatBuf[o + 2]! * inv;
       }
     }
   }
 
-  return out;
+  const posted = applyPostProcessing(floatBuf, w, h, settings, bg);
+  return floatRgbToRgbaBytes(posted, w, h);
 }
 
 /**

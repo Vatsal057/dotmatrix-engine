@@ -3,6 +3,7 @@
 export * from "./Dithering";
 export * from "./Palette";
 export * from "./DotMask";
+export * from "./Post";
 export * from "./Framebuffer";
 export * from "./TextureManager";
 export * from "./WebGLRenderer";

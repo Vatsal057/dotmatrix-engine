@@ -6,16 +6,26 @@ const SEASON_NAMES = ["spring", "summer", "autumn", "winter"] as const;
 
 /**
  * Keyframes: [phase, weights]. Summer is pure 0–0.24, autumn pure
- * 0.36–0.50 (centre ~0.43), winter pure 0.66–0.94 (centre ~0.90),
+ * 0.36–0.50 (centre ~0.43), winter pure 0.70–0.94 (centre ~0.82),
  * then a short spring plateau before returning to summer at phase 1.
  * Every keyframe sums to 1, so interpolated weights always sum to 1.
+ *
+ * Stage 8 correction: winter pure used to start at 0.66. The
+ * reference frame at t=14s (phase 0.662, labelled winter, snowfall
+ * established) still shows golden-brown grass with only patchy
+ * snow — a mid-transition ground, i.e. winter weight ~0.9, not 1.
+ * Full snow ground appears by t=15s (phase 0.71). Moving the
+ * winter anchor to 0.70 puts phase 0.662 at winter weight 0.90
+ * (patchy snow via the snow lag) and phase 0.71 at pure winter.
+ * No other anchor moved: t=1/5 summer, t=9 autumn, t=19 winter and
+ * t=20.5 spring frames all still sit on their plateaus.
  */
 const ANCHORS: Array<[number, SeasonWeights]> = [
   [0.0, [0, 1, 0, 0]],
   [0.24, [0, 1, 0, 0]],
   [0.36, [0, 0, 1, 0]],
   [0.5, [0, 0, 1, 0]],
-  [0.66, [0, 0, 0, 1]],
+  [0.7, [0, 0, 0, 1]],
   [0.82, [0, 0, 0, 1]],
   [0.94, [0, 0, 0, 1]],
   [0.97, [1, 0, 0, 0]],

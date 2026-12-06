@@ -48,3 +48,31 @@ export function barkShade(tex: number, palette: BarkPalette, sunlit: boolean): R
     clamp01(base[2] * factor),
   ];
 }
+
+/**
+ * Winter snow on wood, as a lightening amount in [0, 1]: snow
+ * settles on the upper edges of branches and in sparse patches
+ * gated by texture noise, never as a uniform coat. `topEdge` is
+ * 1 where the pixel is on the branch's upper edge (open sky/leaf
+ * directly above), `noise` is a texture value in [0, 1],
+ * `snowCover` is the seasonal snow cover in [0, 1]. Trunk pixels
+ * take sparse patches only, at a lower rate than branches.
+ */
+export function woodSnowAmount(
+  topEdge: number,
+  noise: number,
+  snowCover: number,
+  isTrunk: boolean,
+): number {
+  if (snowCover <= 0) return 0;
+  const gate = smoothstepLocal(0.6, 0.8, noise);
+  if (gate <= 0) return 0;
+  const edge = isTrunk ? 1 : clamp01(topEdge) > 0 ? 1 : 0.15;
+  const rate = isTrunk ? 0.3 : 0.8;
+  return clamp01(snowCover) * gate * edge * rate;
+}
+
+function smoothstepLocal(a: number, b: number, v: number): number {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+}

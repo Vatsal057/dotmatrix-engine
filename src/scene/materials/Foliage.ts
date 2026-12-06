@@ -9,12 +9,31 @@ export interface FoliagePalette {
   leafDark: Rgb;
 }
 
-export const FOLIAGE_PALETTES: [FoliagePalette, FoliagePalette, FoliagePalette, FoliagePalette] = [
-  { leaf: [0.45, 0.68, 0.3], leafDark: [0.25, 0.45, 0.18] },
-  { leaf: [0.32, 0.55, 0.24], leafDark: [0.18, 0.36, 0.14] },
-  { leaf: [0.78, 0.45, 0.18], leafDark: [0.52, 0.28, 0.1] },
+// Stage 8 palettes, tuned towards region colours measured from the
+// reference frames (active crop 720x892, dot-pixel means): summer
+// canopy (79, 105, 48) — vivid saturated green, low blue; autumn
+// canopy (138, 70, 33) — deep orange-red; spring canopy (82, 105, 61)
+// — fresh lighter green than summer; winter sparse foliage stays
+// brown-grey. Summer leaf is deeper and bluer-free than before so
+// the canopy reads vivid instead of olive/flat; autumn leaf is
+// redder and its dark is a deep rust instead of pale tan.
+export const FOLIAGE_PALETTES: [FoliagePalette, FoliagePalette, FoliagePalette, FoliagePalette] = [  { leaf: [0.38, 0.66, 0.21], leafDark: [0.18, 0.42, 0.13] },
+  { leaf: [0.24, 0.52, 0.13], leafDark: [0.1, 0.28, 0.06] },
+  { leaf: [0.84, 0.34, 0.08], leafDark: [0.4, 0.17, 0.05] },
   { leaf: [0.45, 0.38, 0.3], leafDark: [0.3, 0.26, 0.22] },
 ];
+
+/** Bright sunlit leaf colour for a palette: the palette's own leaf
+ * colour lifted towards bright/warm, so sunlit summer clusters go
+ * lime and sunlit autumn clusters go gold, instead of every season
+ * boosting towards one fixed green. */
+export function sunlitLeafColour(palette: FoliagePalette): Rgb {
+  return [
+    clamp01(palette.leaf[0] * 1.3 + 0.08),
+    clamp01(palette.leaf[1] * 1.25 + 0.05),
+    clamp01(palette.leaf[2] * 0.9),
+  ];
+}
 
 /** Weighted blend of the four seasonal palettes. */
 export function blendFoliagePalette(weights: SeasonWeights): FoliagePalette {
@@ -64,8 +83,11 @@ export function blendFoliagePalette(weights: SeasonWeights): FoliagePalette {
 /**
  * Foliage colour from sunlight `light` in [0, 1] and texture `tex` in
  * [0, 1]: dark in shade, bright leaf colour in sun, with texture.
+ * The mapping spans almost the full dark-to-leaf range, so sunlit
+ * clusters and shaded interiors read at clearly different values
+ * instead of washing together.
  */
 export function foliageShade(light: number, tex: number, palette: FoliagePalette): Rgb {
-  const t = clamp01(lerp(0.15, 0.95, clamp01(light * 0.65 + tex * 0.35)));
+  const t = clamp01(lerp(0.05, 1.0, clamp01(light * 0.72 + tex * 0.28)));
   return blendRgb(palette.leafDark, palette.leaf, t);
 }

@@ -13,15 +13,20 @@ export const DEFAULT_SCENE_PARAMS: SceneParams = {
   seasonSpeed: 1,
 };
 
-/** Logical scene buffer size. The dot renderer upscales; keep this small for CPU cost. */
-export const DEFAULT_SCENE_WIDTH = 288;
-export const DEFAULT_SCENE_HEIGHT = 332;
+/**
+ * Logical scene buffer size. Aspect 400/497 = 0.805 matches the
+ * reference active area (720x892, aspect 0.807); with spacing 3.0
+ * this gives ~133 dot columns at 720px display width. The dot
+ * renderer upscales; keep this small for CPU cost.
+ */
+export const DEFAULT_SCENE_WIDTH = 400;
+export const DEFAULT_SCENE_HEIGHT = 497;
 
 export function defaultRenderSettings(): RenderSettings {
   return {
-    spacing: 7,
-    radius: 3.4,
-    minRadius: 3.4,
+    spacing: 3.0,
+    radius: 1.05,
+    minRadius: 1.05,
     dotOpacity: 1,
     alphaFloor: 1,
     softEdge: 0.25,

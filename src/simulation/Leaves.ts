@@ -39,16 +39,36 @@ export function leafAt(index: number, t: number, params: SceneParams, w: number,
   const p = falling ? local / fallDuration : 1;
 
   const startX = hash1(index, 606) * w;
-  const groundNorm = 0.84 + 0.13 * hash1(index, 404);
+  // Landing zone: about a third of leaves land on the water
+  // (water band 48%-68% of height) and ripple there; the rest land
+  // on the grass bank. Previously every leaf landed on the grass
+  // and the "on water" split sat inside the grass band, so
+  // water-landing ripples were drawn on the bank.
+  const waterZone = hash1(index, 808) < 0.35;
+  const groundNorm = waterZone
+    ? 0.52 + 0.14 * hash1(index, 404)
+    : 0.78 + 0.19 * hash1(index, 404);
   const groundY = groundNorm * h;
   const phase = hash1(index, 303) * TAU;
   const amp = 8 + 20 * hash1(index, 202);
-  const wind = windStrengthAt(t, params.wind);
+  // Each leaf sways at its own frequency with a second harmonic,
+  // so falls do not share one synchronised pendulum.
+  const freq = 1.4 + 1.2 * hash1(index, 909);
   const swayLocal = falling ? local : fallDuration;
+  const sway =
+    Math.sin(swayLocal * freq + phase) * amp +
+    0.35 * amp * Math.sin(swayLocal * freq * 2.3 + phase * 1.7);
+  // Wind drift is evaluated at the landing time for a landed leaf,
+  // so a resting leaf stays put instead of sliding with every gust.
+  const windT = falling ? t : t - (local - fallDuration);
+  const wind = windStrengthAt(windT, params.wind);
   const xRaw =
-    startX + Math.sin(swayLocal * 2.0 + phase) * amp + wind * 18 * p + (hash1(index, 505) - 0.5) * 10 * p;
+    startX + sway + wind * 18 * p + (hash1(index, 505) - 0.5) * 10 * p;
   const x = w > 0 ? clamp(xRaw, 0, Math.max(0, w - 1e-6)) : 0;
-  const y = h > 0 ? clamp(groundY * smoothstep(0, 1, p), 0, Math.max(0, h - 1e-6)) : 0;
+  // Per-leaf fall profile: the ease exponent varies, so leaves
+  // accelerate differently instead of sharing one smoothstep shape.
+  const easePow = 0.85 + 0.5 * hash1(index, 910);
+  const y = h > 0 ? clamp(groundY * smoothstep(0, 1, Math.pow(p, easePow)), 0, Math.max(0, h - 1e-6)) : 0;
   const angle =
     hash1(index, 505) * TAU + p * 2.2 + Math.sin(swayLocal * 2.6 + phase) * 0.5;
 
@@ -68,7 +88,7 @@ export function leafAt(index: number, t: number, params: SceneParams, w: number,
     alpha,
     colour,
     landed: !falling,
-    onWater: !falling && groundNorm > 0.9,
+    onWater: !falling && waterZone,
   };
 }
 

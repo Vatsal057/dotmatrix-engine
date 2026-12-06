@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DotMatrixEngine } from "../engine/engine";
 import {
+  DEFAULT_SCENE_HEIGHT,
   DEFAULT_SCENE_PARAMS,
+  DEFAULT_SCENE_WIDTH,
   defaultRenderSettings,
   LOOP_DURATION,
 } from "../engine/config";
@@ -255,8 +257,8 @@ export default function App() {
   const stageStyle =
     resolution === "fit"
       ? {
-          width: "min(100%, calc(78vh * 288 / 332))",
-          aspectRatio: "288 / 332",
+          width: `min(100%, calc(78vh * ${DEFAULT_SCENE_WIDTH} / ${DEFAULT_SCENE_HEIGHT}))`,
+          aspectRatio: `${DEFAULT_SCENE_WIDTH} / ${DEFAULT_SCENE_HEIGHT}`,
         }
       : resolution === "1280x720"
         ? { width: "min(1280px, 100%)", height: "min(720px, 78vh)" }

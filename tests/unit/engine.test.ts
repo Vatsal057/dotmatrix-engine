@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildFrame } from "../../src/engine/engine";
-import { DEFAULT_SCENE_PARAMS, defaultRenderSettings } from "../../src/engine/config";
+import {
+  DEFAULT_SCENE_HEIGHT,
+  DEFAULT_SCENE_PARAMS,
+  DEFAULT_SCENE_WIDTH,
+  defaultRenderSettings,
+} from "../../src/engine/config";
 import type { SceneParams } from "../../src/engine/types";
 import { LakesideScene } from "../../src/scene/LakesideScene";
 import { createSimulation } from "../../src/simulation/index";
@@ -9,8 +14,8 @@ import { ffmpegCommand, recordWebM } from "../../src/export/exporter";
 function frameAt(
   t: number,
   params: SceneParams,
-  w = 288,
-  h = 332,
+  w = DEFAULT_SCENE_WIDTH,
+  h = DEFAULT_SCENE_HEIGHT,
 ): Uint8ClampedArray {
   return buildFrame(
     new LakesideScene(),
@@ -54,24 +59,32 @@ describe("buildFrame", () => {
   });
 
   it("changes buffer length when the resolution changes", () => {
-    const small = frameAt(0, { ...DEFAULT_SCENE_PARAMS }, 144, 166);
-    const large = frameAt(0, { ...DEFAULT_SCENE_PARAMS }, 288, 332);
-    expect(small.length).toBe(144 * 166 * 4);
-    expect(large.length).toBe(288 * 332 * 4);
+    const small = frameAt(0, { ...DEFAULT_SCENE_PARAMS }, 200, 248);
+    const large = frameAt(0, { ...DEFAULT_SCENE_PARAMS });
+    expect(small.length).toBe(200 * 248 * 4);
+    expect(large.length).toBe(DEFAULT_SCENE_WIDTH * DEFAULT_SCENE_HEIGHT * 4);
   });
 
   it("changes with render settings", () => {
     const scene = new LakesideScene();
     const simulation = createSimulation();
     const params = { ...DEFAULT_SCENE_PARAMS, seasonMode: 2 };
-    const base = buildFrame(scene, simulation, defaultRenderSettings(), params, 288, 332, 0);
+    const base = buildFrame(
+      scene,
+      simulation,
+      defaultRenderSettings(),
+      params,
+      DEFAULT_SCENE_WIDTH,
+      DEFAULT_SCENE_HEIGHT,
+      0,
+    );
     const bright = buildFrame(
       scene,
       simulation,
       { ...defaultRenderSettings(), brightness: 0.5 },
       params,
-      288,
-      332,
+      DEFAULT_SCENE_WIDTH,
+      DEFAULT_SCENE_HEIGHT,
       0,
     );
     expect(countDifferent(base, bright)).toBeGreaterThan(0);

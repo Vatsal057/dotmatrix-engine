@@ -20,7 +20,9 @@ export function butterflyAt(t: number, params: SceneParams, w: number, h: number
     cy + Math.sin(t * 0.52 + 0.7) * h * 0.1 + Math.sin(t * 1.17 + 2.1) * h * 0.04;
   const x = w > 8 ? clamp(xRaw, 4, w - 4) : clamp(xRaw, 0, Math.max(0, w));
   const y = h > 8 ? clamp(yRaw, 4, h - 4) : clamp(yRaw, 0, Math.max(0, h));
-  const wing = Math.sin(t * 9);
+  // Wing beat with a slow phase modulation: the flap rate breathes
+  // (with brief glides) instead of ticking at one fixed frequency.
+  const wing = Math.sin(t * 9 + 0.8 * Math.sin(t * 0.37));
 
   return { x, y, wing, visible };
 }

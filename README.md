@@ -16,7 +16,7 @@ npm install
 npm run dev      # Vite dev server
 npm run build    # tsc --noEmit && vite build
 npm test         # vitest run
-node scripts/render-frames.mjs [--out renders] [--width 288] [--height 332]
+node scripts/render-frames.mjs [--out renders] [--width N] [--height N] [--times "t1,t2,..."] [--spacing N] [--radius N]
 ```
 
 The render script needs no browser and no added dependency: it loads
@@ -30,7 +30,7 @@ with an error and writes nothing.
 ## Renders
 
 Offline renders from the new engine code, generated with
-`node scripts/render-frames.mjs`. They are 288x332 stills from the
+`node scripts/render-frames.mjs`. They are 400x497 stills from the
 CPU dot path, not browser screenshots. Summer, autumn, winter and
 spring, in that order:
 
@@ -117,7 +117,7 @@ Every control calls `engine.setSettings`, `engine.setParams`,
   reference artwork is not claimed.
 - Export WebM records the on-screen canvas at its current size; the
   frame-width select applies to the FFmpeg command only. The PNG
-  download is at scene resolution (288x332 by default), not at the
+  download is at scene resolution (400x497 by default), not at the
   export width.
 - Bloom, glow, haze and vignette are WebGL-only effects: under the
   Canvas 2D fallback those four sliders change stored settings but
